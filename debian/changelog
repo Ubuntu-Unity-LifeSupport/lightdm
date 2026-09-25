@@ -1,3 +1,12 @@
+lightdm (1.32.0-6ubuntu4+unity1) resolute; urgency=medium
+
+  * d/p/0009-session-child-leave-the-SIGTERM-handler-with-_exit-n.patch:
+    _exit() instead of exit() in session-child's SIGTERM handler; exit()
+    could deadlock in free() and hold the next session up for systemd's
+    90 s stop timeout (LP: #2168421).
+
+ -- Ubuntu Unity Life Support <mihail.rozshko@gmail.com>  Fri, 25 Sep 2026 00:35:06 +0000
+
 lightdm (1.32.0-6ubuntu4) resolute; urgency=medium
 
   * No-change mass rebuild for Ubuntu 26.04 (LP: #2132257)
