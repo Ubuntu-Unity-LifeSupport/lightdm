@@ -161,11 +161,14 @@ pam_conv_cb (int msg_length, const struct pam_message **msg, struct pam_response
 static void
 signal_cb (int signum)
 {
-    /* Pass on signal to child, otherwise just quit */
+    /* Pass on signal to child, otherwise just quit. _exit(), not exit():
+     * exit() runs atexit handlers and ELF destructors, which call free(),
+     * and deadlock if the signal arrived while this thread held the malloc
+     * lock (LP: #2168421). */
     if (child_pid > 0)
         kill (child_pid, signum);
     else
-        exit (EXIT_SUCCESS);
+        _exit (EXIT_SUCCESS);
 }
 
 static XAuthority *
