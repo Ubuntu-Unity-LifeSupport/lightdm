@@ -1,0 +1,42 @@
+From: Ubuntu Unity Life Support <mihail.rozshko@gmail.com>
+Date: Fri, 25 Sep 2026 00:34:55 +0000
+Subject: session-child: leave the SIGTERM handler with _exit(), not exit()
+
+signal_cb() called exit() when there was no child to pass SIGTERM to.
+exit() is not async-signal-safe: it runs atexit handlers and ELF
+destructors, and gnutls/libtasn1 free memory in theirs. When logind
+stopped the greeter's session while the session-child was inside
+malloc() holding the main arena lock, free() waited on that same lock
+forever; systemd killed the scope after its 90 s stop timeout, and the
+user's session waited for it.
+
+_exit() leaves at once, which is all the handler meant to do.
+
+Bug-Ubuntu: https://bugs.launchpad.net/bugs/2168421
+Bug: https://github.com/canonical/lightdm/issues/484
+Assisted-by: LLM claude-opus-5-5
+---
+ src/session-child.c | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/src/session-child.c b/src/session-child.c
+index 16986c9..1d467aa 100644
+--- a/src/session-child.c
++++ b/src/session-child.c
+@@ -161,11 +161,14 @@ pam_conv_cb (int msg_length, const struct pam_message **msg, struct pam_response
+ static void
+ signal_cb (int signum)
+ {
+-    /* Pass on signal to child, otherwise just quit */
++    /* Pass on signal to child, otherwise just quit. _exit(), not exit():
++     * exit() runs atexit handlers and ELF destructors, which call free(),
++     * and deadlock if the signal arrived while this thread held the malloc
++     * lock (LP: #2168421). */
+     if (child_pid > 0)
+         kill (child_pid, signum);
+     else
+-        exit (EXIT_SUCCESS);
++        _exit (EXIT_SUCCESS);
+ }
+ 
+ static XAuthority *
