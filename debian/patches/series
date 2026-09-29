@@ -7,3 +7,4 @@
 0007-Fix-tests-failing-on-32-bit-architectures-using-64-b.patch
 ubuntu-enable-listusers.patch
 0009-session-child-leave-the-SIGTERM-handler-with-_exit-n.patch
+0010-session-child-finish-the-cleanup-when-SIGTERM-arrive.patch

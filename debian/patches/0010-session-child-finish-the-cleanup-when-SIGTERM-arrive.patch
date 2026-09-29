@@ -1,0 +1,85 @@
+From: Ubuntu Unity Life Support <mihail.rozshko@gmail.com>
+Date: Tue, 29 Sep 2026 09:03:53 +0000
+Subject: session-child: finish the cleanup when SIGTERM arrives after the
+ session ended
+
+signal_cb() leaves the process when child_pid is 0, meaning "the session
+has not started". But child_pid is 0 again once waitpid() has reaped the
+session process, while main() removes the X authority and closes the PAM
+session. A greeter is stopped twice - logind's TerminateSession stops its
+scope, then the daemon kill()s session-child - and the second SIGTERM
+usually arrives in that cleanup: the greeter's pam_close_session,
+pam_setcred and pam_end were skipped in most greeter stops, and when it
+landed before the X authority removal the greeter's cookie stayed in
+lightdm's .Xauthority, where it opens the user's display (same X server).
+
+Mark the end of the session before child_pid goes back to 0 and let the
+cleanup finish when a SIGTERM arrives after it; an alarm() on the first
+such signal ends the process after 10 s if the cleanup blocks. Before the
+session starts the handler still _exit()s. child_pid becomes volatile so
+the two stores stay in order.
+
+Assisted-by: LLM claude-opus-5-5
+---
+ src/session-child.c | 27 ++++++++++++++++++++++++++-
+ 1 file changed, 26 insertions(+), 1 deletion(-)
+
+diff --git a/src/session-child.c b/src/session-child.c
+index 1d467aa..86ae148 100644
+--- a/src/session-child.c
++++ b/src/session-child.c
+@@ -5,6 +5,7 @@
+ #include <unistd.h>
+ #include <string.h>
+ #include <errno.h>
++#include <signal.h>
+ #include <sys/types.h>
+ #include <sys/stat.h>
+ #include <sys/wait.h>
+@@ -32,7 +33,15 @@
+ #include "configuration.h"
+ 
+ /* Child process being run */
+-static GPid child_pid = 0;
++static volatile GPid child_pid = 0;
++
++/* Set when the session process has been reaped, before child_pid goes back
++ * to 0, so that signal_cb () can tell "cleaning up" from "not started" */
++static volatile sig_atomic_t session_ended = 0;
++static volatile sig_atomic_t cleanup_alarm_set = 0;
++
++/* Seconds the cleanup may still take after a stop request */
++#define CLEANUP_TIMEOUT 10
+ 
+ /* Pipe to communicate with daemon */
+ static int from_daemon_output = 0;
+@@ -161,6 +170,21 @@ pam_conv_cb (int msg_length, const struct pam_message **msg, struct pam_response
+ static void
+ signal_cb (int signum)
+ {
++    /* The session process has ended and main () is cleaning up (X
++     * authority, PAM session): let it finish instead of quitting. A greeter
++     * is stopped both by logind and by the daemon, so a second SIGTERM
++     * regularly arrives here. The alarm bounds a cleanup that blocks;
++     * SIGALRM's default action then ends the process. */
++    if (session_ended)
++    {
++        if (!cleanup_alarm_set)
++        {
++            cleanup_alarm_set = 1;
++            alarm (CLEANUP_TIMEOUT);
++        }
++        return;
++    }
++
+     /* Pass on signal to child, otherwise just quit. _exit(), not exit():
+      * exit() runs atexit handlers and ELF destructors, which call free(),
+      * and deadlock if the signal arrived while this thread held the malloc
+@@ -727,6 +751,7 @@ session_child_run (int argc, char **argv)
+ 
+         int child_status;
+         waitpid (child_pid, &child_status, 0);
++        session_ended = 1;
+         child_pid = 0;
+         if (WIFEXITED (child_status))
+             return_code = WEXITSTATUS (child_status);
