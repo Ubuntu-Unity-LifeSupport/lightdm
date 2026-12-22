@@ -1,3 +1,18 @@
+lightdm (1.32.0-6ubuntu4+unity3) resolute; urgency=high
+
+  * SECURITY UPDATE: privilege escalation from the lightdm user to root
+    - d/p/series: drop 06_change-user-dirs.patch, revert to keeping the
+      users' shared data in /var/lib/lightdm-data, which is owned by root.
+      The patch had moved it below /var/lib/lightdm, which the lightdm
+      user can write to.
+    - CVE-2026-129246
+    - Fix taken from Debian's lightdm 1.32.0-6+deb13u1 by Yves-Alexis
+      Perez (DSA-6633-1).
+    - The fix takes effect only after a reboot or a restart of the display
+      manager. The old /var/lib/lightdm/data is left in place, unused.
+
+ -- Ubuntu Unity Life Support <mihail.rozshko@gmail.com>  Tue, 22 Dec 2026 04:36:23 +0000
+
 lightdm (1.32.0-6ubuntu4+unity2) resolute; urgency=medium
 
   * d/p/0010-session-child-finish-the-cleanup-when-SIGTERM-arrive.patch:
